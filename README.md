@@ -25,38 +25,38 @@ Easy-to-read reports show where the duplicates are, how big they are, and how mu
 **Windows Command Prompt / CMD**
 
 # Standard Run (Uses optimized multi-threading with balance)
-tree_sha1_scanner.exe --directory "C:\path\to\target_directory"
+tree_dupe_scanner.exe --directory "C:\path\to\target_directory"
 
 # Low Impact Run (Forces single-threaded execution to save system resources)
-tree_sha1_scanner.exe  --directory "C:\path\to\target_directory" --min
+tree_dupe_scanner.exe  --directory "C:\path\to\target_directory" --min
 
 # Custom Reports Output Destination
-tree_sha1_scanner.exe --directory "C:\path\to\target_directory" --output "C:\path\to\logs"
+tree_dupe_scanner.exe --directory "C:\path\to\target_directory" --output "C:\path\to\logs"
 
 # Scan only specific file types
-tree_sha1_scanner.exe --directory "C:\path\to\target_directory" --types mp4,mkv,avi
+tree_dupe_scanner.exe --directory "C:\path\to\target_directory" --types mp4,mkv,avi
 
 # Show help
-tree_sha1_scanner.exe --help
+tree_dupe_scanner.exe --help
 ```
 
 ```
 
 **bash**
 # Standard Run (Uses optimized multi-threading with balance)
-./tree_sha1_scanner --directory "path/to/target_directory"
+./tree_dupe_scanner --directory "path/to/target_directory"
 
 # Low Impact Run (Forces single-threaded execution to save system resources)
-./tree_sha1_scanner  --directory "path/to/target_directory" --min
+./tree_dupe_scanner  --directory "path/to/target_directory" --min
 
 # Custom Reports Output Destination
-./tree_sha1_scanner --directory "path/to/target_directory" --output "path/to/output_folder"
+./tree_dupe_scanner --directory "path/to/target_directory" --output "path/to/output_folder"
 
 # Scan only specific file types
-./tree_sha1_scanner --directory "path/to/target_directory" --types mp4,mkv,avi
+./tree_dupe_scanner --directory "path/to/target_directory" --types mp4,mkv,avi
 
 # Show help
-./tree_sha1_scanner --help
+./tree_dupe_scanner --help
 ```
 
 ### CLI Arguments

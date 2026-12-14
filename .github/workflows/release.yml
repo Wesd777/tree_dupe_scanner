@@ -17,26 +17,26 @@ jobs:
           # Windows Targets
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact_name: tree_sha1_scanner-windows-x64.exe
+            artifact_name: tree_dupe_scanner-windows-x64.exe
           - os: windows-latest
             target: i686-pc-windows-msvc
-            artifact_name: tree_sha1_scanner-windows-x86.exe
+            artifact_name: tree_dupe_scanner-windows-x86.exe
 
           # Linux Targets
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact_name: tree_sha1_scanner-linux-x64
+            artifact_name: tree_dupe_scanner-linux-x64
           - os: ubuntu-latest
             target: i686-unknown-linux-gnu
-            artifact_name: tree_sha1_scanner-linux-x86
+            artifact_name: tree_dupe_scanner-linux-x86
 
           # macOS Targets (64-bit Intel and 64-bit Apple Silicon)
           - os: macos-latest
             target: x86_64-apple-darwin
-            artifact_name: tree_sha1_scanner-mac-x64
+            artifact_name: tree_dupe_scanner-mac-x64
           - os: macos-latest
             target: aarch64-apple-darwin
-            artifact_name: tree_sha1_scanner-mac-arm64
+            artifact_name: tree_dupe_scanner-mac-arm64
 
     steps:
     - name: Checkout code
@@ -61,9 +61,9 @@ jobs:
       shell: bash
       run: |
         if [ "${{ matrix.os }}" = "windows-latest" ]; then
-          mv target/${{ matrix.target }}/release/tree_sha1_scanner.exe ./${{ matrix.artifact_name }}
+          mv target/${{ matrix.target }}/release/tree_dupe_scanner.exe ./${{ matrix.artifact_name }}
         else
-          mv target/${{ matrix.target }}/release/tree_sha1_scanner ./${{ matrix.artifact_name }}
+          mv target/${{ matrix.target }}/release/tree_dupe_scanner ./${{ matrix.artifact_name }}
         fi
 
     - name: Upload Binary Artifacts

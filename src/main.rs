@@ -10,7 +10,7 @@ mod utils;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "tree_sha1_scanner",
+    name = "tree_dupe_scanner",
     version,				// ← uses env!("CARGO_PKG_VERSION")
     author = "Wesd777 (https://github.com)",
     about = "A fast media duplicate scanner."
@@ -69,7 +69,7 @@ fn main() -> io::Result<()> {
         }
     } else if no_arguments_passed && !standard_input_attached {
         eprintln!("Error: This application must be run inside a terminal environment.");
-        eprintln!("Usage example: ./tree_sha1_scanner --directory /path/to/scan");
+        eprintln!("Usage example: ./tree_dupe_scanner --directory /path/to/scan");
         std::process::exit(1);
     } else {
         Args::parse()
