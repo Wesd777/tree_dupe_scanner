@@ -1,4 +1,6 @@
-# Tree SHA-1 Scanner
+# Tree Dupe Scanner
+
+[![License: MIT](https://shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Command-line Rust tool that walks a folder tree & finds duplicate media files.
 Easy-to-read reports show where the duplicates are, how big they are, and how much space can be reclaimed.
