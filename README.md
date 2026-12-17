@@ -6,7 +6,7 @@ Command-line Rust tool that walks a folder tree & finds duplicate media files.
 Easy-to-read reports show where the duplicates are, how big they are, and how much space can be reclaimed.
 
 ## Features
-* ⚡ **Byte-Size Prefiltering & Fast XXH3-128 Hashing:** Scans and indexes file sizes from system metadata, hashing *only* files with matching byte sizes. Uses **XXH3 128-bit** (`xxh128`) by default for dramatic speedups, while retaining **SHA-1** (`sha1`) as an optional override.
+* ⚡ **Byte-Size Prefiltering & Fast XXH3-128 Hashing:** Scans and indexes file sizes from system metadata, hashing *only* files with matching byte sizes. Uses **XXH3 128-bit** (`xxh128`) by default for significant speedups, while retaining **SHA-1** (`sha1`) as an optional override.
 * 💾 **Persistent SQLite Hash Cache:** Stores file sizes, modification timestamps, and both `xxh128` and `sha1` digests in a local embedded SQLite database (`tree_dupe_cache.db`) next to the executable so untouched files are skipped on subsequent runs.
 * ⚙️ **YAML Configuration Support:** Optionally configure default settings in `tree_dupe_scanner.yaml` (placed next to the executable or in the current working directory), overridden at any time by CLI flags.
 * 🛡 **Resource-Aware Throttling:** Automatically balances system stability by scaling onto half of available CPU cores (`available_parallelism / 2`, minimum 1) by default, with `-j` / `--jobs` and `--min` overrides.
