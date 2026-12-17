@@ -1,0 +1,24 @@
+# tree_dupe_scanner.yaml
+# Example configuration file. Place in same directory as executable.
+# Values here are defaults unless overridden by CLI args.
+
+# Hashing algorithm: "xxh128" (default) or "sha1"
+hash_algorithm: xxh128
+
+# Number of threads (0 or null means auto: available_parallelism() / 2, min 1)
+jobs: null
+
+# Single-threaded minimum performance mode? (overrides jobs if set)
+min_mode: false
+
+# Output directory for reports (null = "<target_dir>/dupe_scans")
+output_dir: null
+
+# File extensions to scan (empty list = default media types)
+types: []
+
+# Path to SQLite hash cache database (null = "<exe_dir>/tree_dupe_cache.db")
+cache_db: null
+
+# Disable reading and writing the SQLite hash cache?
+no_cache: false

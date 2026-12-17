@@ -4,35 +4,64 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
-use crate::utils::format_size;
+use crate::utils::{format_size, should_skip_entry};
 
-/// Builds a structured plain text tree where lines use the format: filename : sha1 (size)
+/// Returns duplicate groups (`len > 1`) sorted descending by total group size,
+/// with each group's paths sorted descending by individual file size.
+pub fn sorted_duplicate_groups<'a>(
+    hash_map: &'a HashMap<String, Vec<&'a Path>>,
+    size_map: &HashMap<PathBuf, (u64, Option<i64>)>,
+) -> Vec<(&'a str, u64, Vec<&'a Path>)> {
+    let mut groups: Vec<(&'a str, u64, Vec<&'a Path>)> = hash_map
+        .iter()
+        .filter(|(_, paths)| paths.len() > 1)
+        .map(|(hash, paths)| {
+            let mut sorted_paths: Vec<&'a Path> = paths.to_vec();
+            // Deterministic ordering: by OS string bytes
+            sorted_paths.sort_by_key(|p| {
+                let size = size_map.get(*p).map(|(s, _)| *s).unwrap_or(0);
+                (std::cmp::Reverse(size), p.as_os_str())
+            });
+            let total_size: u64 = sorted_paths
+                .iter()
+                .map(|p| size_map.get(*p).map(|(s, _)| *s).unwrap_or(0))
+                .sum();
+            (hash.as_str(), total_size, sorted_paths)
+        })
+        .collect();
+
+    groups.sort_by_key(|a| std::cmp::Reverse(a.1));
+    groups
+}
+
+/// Builds a structured plain-text tree where lines use the format: `filename : <hash> (size)`
 pub fn generate_tree_output(
     root: &Path,
-    sha_map: &HashMap<String, Vec<PathBuf>>,
-    size_map: &HashMap<PathBuf, u64>,
+    hash_map: &HashMap<String, Vec<&Path>>,
+    size_map: &HashMap<PathBuf, (u64, Option<i64>)>,
+    output_dir: Option<&Path>,
+    cache_db_path: Option<&Path>,
     output_path: &Path,
 ) -> io::Result<()> {
-    let mut path_to_sha: HashMap<&Path, &str> = HashMap::with_capacity(sha_map.len() * 2);
-    for (sha, paths) in sha_map {
+    let mut path_to_hash: HashMap<&Path, &str> = HashMap::with_capacity(hash_map.len() * 2);
+    for (hash, paths) in hash_map {
         for path in paths {
-            path_to_sha.insert(path.as_path(), sha.as_str());
+            path_to_hash.insert(*path, hash.as_str());
         }
     }
 
     let file = File::create(output_path)?;
     let mut output = io::BufWriter::with_capacity(64 * 1024, file);
 
-    // WalkDir::new(...).sort_by_file_name() sorts siblings in-place;
-    // no need to collect the whole tree into a Vec.
     for entry in WalkDir::new(root)
         .sort_by_file_name()
         .into_iter()
+        .filter_entry(|entry| !should_skip_entry(entry.path(), output_dir, cache_db_path))
         .filter_map(|e| e.ok())
     {
         let path = entry.path();
         let depth = entry.depth();
-        let indent = "  ".repeat(depth); // "  ".repeat is cheaper than " ".repeat(depth*2)
+        let indent = "  ".repeat(depth);
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy())
@@ -40,127 +69,74 @@ pub fn generate_tree_output(
 
         if path.is_dir() {
             writeln!(output, "{}{}/", indent, name)?;
-        } else if let Some(sha1) = path_to_sha.get(path) {
+        } else if let Some(hash) = path_to_hash.get(path) {
             let size_str = size_map
                 .get(path)
-                .map(|b| format_size(*b))
+                .map(|(b, _)| format_size(*b))
                 .unwrap_or_else(|| "0 B".to_string());
-            writeln!(output, "{}{} : {} ({})", indent, name, sha1, size_str)?;
+            writeln!(output, "{}{} : {} ({})", indent, name, hash, size_str)?;
         }
     }
     Ok(())
 }
 
-/// Generates a clean, tab-separated table grouped by matching duplicate sets, largest size first
+/// Generates a tab-separated table grouped by matching duplicate sets, largest group first.
 pub fn generate_tsv_output(
-    sha_map: &HashMap<String, Vec<PathBuf>>,
-    size_map: &HashMap<PathBuf, u64>,
+    dup_groups: &[(&str, u64, Vec<&Path>)],
+    size_map: &HashMap<PathBuf, (u64, Option<i64>)>,
     output_path: &Path,
+    hash_label: &str,
 ) -> io::Result<()> {
-    let mut output = File::create(output_path)?;
+    let mut output = io::BufWriter::with_capacity(64 * 1024, File::create(output_path)?);
+    writeln!(output, "Size\tFile Path\t{}", hash_label)?;
 
-    writeln!(output, "Size\tFile Path\tSHA1")?;
-
-    // Collect groups that contain duplicates
-    let mut grouped_entries: Vec<(&String, &Vec<PathBuf>)> = sha_map
-        .iter()
-        .filter(|(_, paths)| paths.len() > 1)
-        .collect();
-
-    // Sort descending by total group size (sum of all file sizes in the group)
-    grouped_entries.sort_by(|a, b| {
-        let size_a: u64 =
-            a.1.iter()
-                .map(|p| size_map.get(p).copied().unwrap_or(0))
-                .sum();
-        let size_b: u64 =
-            b.1.iter()
-                .map(|p| size_map.get(p).copied().unwrap_or(0))
-                .sum();
-        size_b.cmp(&size_a)
-    });
-
-    for (sha, paths) in grouped_entries {
-        // Sort files within group by individual size descending
-        let mut sorted_paths = paths.clone();
-        sorted_paths.sort_by(|a, b| {
-            let sa = size_map.get(a).copied().unwrap_or(0);
-            let sb = size_map.get(b).copied().unwrap_or(0);
-            sb.cmp(&sa)
-        });
-
+    for (hash, _, sorted_paths) in dup_groups {
         for path in sorted_paths {
             let size_str = size_map
-                .get(&path)
-                .map(|b| format_size(*b))
+                .get(*path)
+                .map(|(b, _)| format_size(*b))
                 .unwrap_or_else(|| "0 B".to_string());
-            writeln!(output, "{}\t{}\t{}", size_str, path.display(), sha)?;
+            writeln!(output, "{}\t{}\t{}", size_str, path.display(), hash)?;
         }
     }
     Ok(())
 }
 
-/// Filters and logs duplicate files into groups
+/// Filters and logs duplicate files into numbered groups.
 pub fn generate_dupes_output(
-    sha_map: &HashMap<String, Vec<PathBuf>>,
-    size_map: &HashMap<PathBuf, u64>,
+    dup_groups: &[(&str, u64, Vec<&Path>)],
+    size_map: &HashMap<PathBuf, (u64, Option<i64>)>,
     output_path: &Path,
+    hash_label: &str,
 ) -> io::Result<()> {
-    let file = File::create(output_path)?;
-    let mut output = io::BufWriter::with_capacity(64 * 1024, file);
-
-    // Collect only duplicate groups (no clone of paths yet)
-    let mut dup_groups: Vec<(&String, &Vec<PathBuf>)> =
-        sha_map.iter().filter(|(_, p)| p.len() > 1).collect();
-
-    dup_groups.sort_by(|a, b| {
-        let ta: u64 =
-            a.1.iter()
-                .map(|p| size_map.get(p).copied().unwrap_or(0))
-                .sum();
-        let tb: u64 =
-            b.1.iter()
-                .map(|p| size_map.get(p).copied().unwrap_or(0))
-                .sum();
-        tb.cmp(&ta)
-    });
+    let mut output = io::BufWriter::with_capacity(64 * 1024, File::create(output_path)?);
 
     if dup_groups.is_empty() {
         writeln!(output, "No duplicate files found.")?;
         return Ok(());
     }
 
-    for (index, (sha, paths)) in dup_groups.iter().enumerate() {
-        let total: u64 = paths
-            .iter()
-            .map(|p| size_map.get(p).copied().unwrap_or(0))
-            .sum();
-        let single_size: u64 = paths
+    for (index, (hash, total, sorted_paths)) in dup_groups.iter().enumerate() {
+        let single_size: u64 = sorted_paths
             .first()
-            .and_then(|p| size_map.get(p).copied())
+            .and_then(|p| size_map.get(*p).map(|(s, _)| *s))
             .unwrap_or(0);
-        let savings: u64 = total.saturating_sub(single_size);
+        let savings = total.saturating_sub(single_size);
+
         writeln!(
             output,
-            "Duplicate Group #{}: [SHA-1: {}] (Total: {}) (Total Savings: {})",
+            "Duplicate Group #{}: [{}: {}] (Total: {}) (Total Savings: {})",
             index,
-            sha,
-            format_size(total),
+            hash_label,
+            hash,
+            format_size(*total),
             format_size(savings)
         )?;
 
-        // Sort by size desc — borrow-only, no clone
-        let mut sorted: Vec<&PathBuf> = paths.iter().collect();
-        sorted.sort_by(|a, b| {
-            let sa = size_map.get(*a).copied().unwrap_or(0);
-            let sb = size_map.get(*b).copied().unwrap_or(0);
-            sb.cmp(&sa)
-        });
-
-        for path in &sorted {
+        for path in sorted_paths {
             let size_str = size_map
                 .get(*path)
-                .map(|b| format_size(*b))
+                .map(|(b, _)| format_size(*b))
                 .unwrap_or_else(|| "0 B".to_string());
             writeln!(output, " -> {} ({})", path.display(), size_str)?;
         }

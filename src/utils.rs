@@ -4,9 +4,27 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-// Cap for sequential filename numbering before switching to timestamps
+// Cap for sequential filename numbering before switching to millisecond timestamps
 const MAX_FILENAME_INDEX: u32 = 999;
 const IO_RETRY_LIMIT: u32 = 3;
+
+/// Returns `true` if `path` resides inside `output_dir` or matches the SQLite cache DB
+/// (including `-wal`, `-shm`, or `-journal` sidecars).
+pub fn should_skip_entry(path: &Path, output_dir: Option<&Path>, cache_db: Option<&Path>) -> bool {
+    if output_dir.is_some_and(|out| path.starts_with(out)) {
+        return true;
+    }
+    let Some(db) = cache_db else {
+        return false;
+    };
+    if path == db {
+        return true;
+    }
+    let db_str = db.as_os_str().to_string_lossy();
+    let path_str = path.as_os_str().to_string_lossy();
+    path_str.starts_with(db_str.as_ref())
+        && matches!(&path_str[db_str.len()..], "-wal" | "-shm" | "-journal")
+}
 
 /// Formats a byte count into a human-readable string (B, KB, MB, GB, TB).
 pub fn format_size(bytes: u64) -> String {
@@ -28,6 +46,8 @@ pub fn format_size(bytes: u64) -> String {
     }
 }
 
+/// Generates a collision-safe output path (`<base>_<suffix>_1.<ext>` .. `_999.<ext>`),
+/// falling back to a Unix millisecond timestamp if all 999 slots are occupied.
 pub fn get_unique_filename(
     output_dir: Option<&Path>,
     dir_name: &str,
@@ -64,7 +84,6 @@ pub fn get_unique_filename(
         }
     }
 
-    // Fallback: Use millisecond timestamp to prevent same-second overwrites
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -81,33 +100,34 @@ pub fn get_unique_filename(
 fn entry_exists_resilient(path: &Path) -> bool {
     for attempt in 0..IO_RETRY_LIMIT {
         match fs::symlink_metadata(path) {
-            Ok(_) => return true, // File, directory, or symlink exists
+            Ok(_) => return true,
             Err(e) if e.kind() == ErrorKind::NotFound => return false,
-            Err(e) if e.kind() == ErrorKind::PermissionDenied => {
-                // Assume occupied if access is denied so we don't collide
-                return true;
-            }
+            Err(e) if e.kind() == ErrorKind::PermissionDenied => return true,
             Err(_) => {
-                // Transient I/O error pause briefly and retry
                 if attempt + 1 < IO_RETRY_LIMIT {
                     thread::sleep(Duration::from_millis(200 * (attempt as u64 + 1)));
                 }
             }
         }
     }
-    // If the drive keeps failing I/O checks, assume occupied to avoid overwriting
     true
 }
 
-/// Checks Windows reserved DOS device names
+/// Zero-allocation check for Windows reserved DOS device names (`CON`, `COM1`–`COM9`, etc.).
 fn is_windows_reserved_name(name: &str) -> bool {
-    // Strip any extension for the check (Windows reserves CON, CON.txt, CON.whatever)
     let stem = name.split('.').next().unwrap_or(name);
-    let upper = stem.to_uppercase();
 
-    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$")
-        || (upper.len() == 4
-            && (upper.starts_with("COM") || upper.starts_with("LPT"))
-            && upper.as_bytes()[3].is_ascii_digit()
-            && upper.as_bytes()[3] != b'0')
+    if stem.eq_ignore_ascii_case("CON")
+        || stem.eq_ignore_ascii_case("PRN")
+        || stem.eq_ignore_ascii_case("AUX")
+        || stem.eq_ignore_ascii_case("NUL")
+        || stem.eq_ignore_ascii_case("CLOCK$")
+    {
+        return true;
+    }
+
+    let bytes = stem.as_bytes();
+    bytes.len() == 4
+        && (bytes[..3].eq_ignore_ascii_case(b"COM") || bytes[..3].eq_ignore_ascii_case(b"LPT"))
+        && matches!(bytes[3], b'1'..=b'9')
 }

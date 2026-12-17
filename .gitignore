@@ -1,8 +1,21 @@
-		/target
-**/*.rs.bk
+# Ignore everything by default
+*
 
-# Editor backup files
-*~
-*.bak
-*.old
-target/
+# Allow .gitignore itself
+!.gitignore
+
+# Allow root project files
+!Cargo.toml
+!Cargo.lock
+!*.toml
+!*.yaml
+!README*
+!LICENSE*
+
+# Allow GitHub workflows if used
+!.github/
+!.github/**
+
+# Allow the src directory and everything inside it
+!/src/
+!/src/**
